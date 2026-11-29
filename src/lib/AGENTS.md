@@ -1,0 +1,3 @@
+- Apply procedural Raja Iblis bone offsets after the authored mixer, restoring its base before each frame, so emotes blend without accumulating rotations.
+- Character equip must persist through the ID-card RPC and update active lobby players atomically; the lobby renders the local selection immediately without rejoining its squad.
+- Use a poster rendered from the actual Raja Iblis model with a vector fallback, so the vault depicts the same character as the 3D stage.

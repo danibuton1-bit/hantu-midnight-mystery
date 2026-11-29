@@ -1,0 +1,5 @@
+[{"capability":"code","source":"github","outcome":"migrate","status":"verified","next_action":null},
+{"capability":"schema","source":"drizzle migrations","outcome":"migrate","status":"verified","next_action":null},
+{"capability":"records","source":"old Cloud DB","outcome":"migrate","status":"pending","next_action":"user exports tables as CSV"},
+{"capability":"auth","source":"ID-card login in profiles table","outcome":"migrate with records","status":"pending","next_action":"import profiles"},
+{"capability":"storage game-media","source":"old Cloud","outcome":"bucket created","status":"pending","next_action":"re-upload media via admin"}]

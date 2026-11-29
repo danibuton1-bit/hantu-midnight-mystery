@@ -1,0 +1,104 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795422877396,
+      "tag": "0000_hantu_malam_game",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795422896285,
+      "tag": "0001_squad_lobby_and_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795496597546,
+      "tag": "0002_team_mode_and_petak",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795594499685,
+      "tag": "0003_system_announcements_mailbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795596388628,
+      "tag": "0004_secure_rooms_players_game_state_and_media_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795612039983,
+      "tag": "0005_noop_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795621296166,
+      "tag": "0006_six_digit_id_and_avatar",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795621813085,
+      "tag": "0007_rank_points_and_pusaka_spin",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795623768847,
+      "tag": "0008_diamond_prime_topup_and_new_characters",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795663887153,
+      "tag": "0009_royale_diamond_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795918602724,
+      "tag": "0010_raja_iblis_mail_reward",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795936535121,
+      "tag": "0011_sync_repo_migrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795942355542,
+      "tag": "0012_sync_equipped_character_to_lobby",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795954851496,
+      "tag": "0013_apply_repo_migrations",
+      "breakpoints": true
+    }
+  ]
+}

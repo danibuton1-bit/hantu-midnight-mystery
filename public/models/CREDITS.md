@@ -1,0 +1,3 @@
+# Model credits
+
+- **Raja Iblis** (original title: **Overlord**) by **DJMaesen**: https://sketchfab.com/3d-models/overlord-4e61da8bb7f3440db3df42ee26c4b797. User-supplied model licensed under **CC BY 4.0**: https://creativecommons.org/licenses/by/4.0/. Converted specular/glossiness materials to metallic/roughness, compressed textures and geometry; display name changed for Hantu Malam. Original author retains ownership.
