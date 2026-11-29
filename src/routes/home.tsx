@@ -291,7 +291,7 @@ function Lobby() {
     return <PropHunt code={code} me={account.id} players={players} startedAt={startedAt} isHost={isHost} onBackToLobby={backToLobby} onLeave={leaveSquad} bots={withBots} />;
   }
   if (playing && room && code) {
-    return <Game code={code} me={account.id} kode={account.kode_id} players={players} startedAt={startedAt} isHost={isHost} onBackToLobby={backToLobby} onLeave={leaveSquad} map={isMapId(room.map) ? room.map : "rumah"} bots={withBots} />;
+    return <Game code={code} me={account.id} kode={account.kode_id} players={players} startedAt={startedAt} isHost={isHost} roomHostId={room.host_id} onBackToLobby={backToLobby} onLeave={leaveSquad} map={isMapId(room.map) ? room.map : "rumah"} bots={withBots} />;
   }
 
   const myPref = players.find((p) => p.id === account.id)?.pref ?? "hunter";

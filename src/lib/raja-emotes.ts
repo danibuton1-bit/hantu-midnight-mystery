@@ -15,6 +15,7 @@ type Pose = Partial<Record<Joint, [number, number, number]>>;
 export function rajaEmotePose(emote: string | null, t: number): Pose {
   const s = Math.sin(t * 6), slow = Math.sin(t * 3);
   switch (emote) {
+    case "sit": return { leftLeg: [1.5, 0, 0], rightLeg: [1.5, 0, 0], leftKnee: [-1.5, 0, 0], rightKnee: [-1.5, 0, 0] };
     case "wave": return { rightArm: [-.25, 2.1, -.2], rightElbow: [-.8, .15, .3], rightWrist: [.15, .3 * s, .4 * s], head: [0, .08 * slow, 0] };
     case "dance": return { hips: [.06 * s, .12 * slow, .15 * s], chest: [.08 * s, -.15 * slow, -.1 * s], leftArm: [.4, 1.1 + .35 * s, .2], rightArm: [.4, -1.1 + .35 * s, -.2], leftElbow: [-.8 - .25 * s, 0, 0], rightElbow: [-.8 + .25 * s, 0, 0], leftLeg: [.25 * s, 0, 0], rightLeg: [-.25 * s, 0, 0], leftKnee: [-.2 * (1 + s), 0, 0], rightKnee: [-.2 * (1 - s), 0, 0] };
     case "laugh": return { chest: [.22 + .06 * s, 0, 0], head: [-.2 + .08 * s, 0, 0], leftArm: [.7, .3, 0], rightArm: [.7, -.3, 0], leftElbow: [-1.15, 0, 0], rightElbow: [-1.15, 0, 0] };

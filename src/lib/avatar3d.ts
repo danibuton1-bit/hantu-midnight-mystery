@@ -71,7 +71,7 @@ export function nameTag(name: string, color = "#f4efe6") {
   s.scale.set(1.1, 0.24, 1); return s;
 }
 
-export type Avatar = { root: THREE.Group; ready?: Promise<void>; dispose?: () => void; update: (o: { dt: number; t: number; moving: boolean; pitch: number; emote: string | null; armed?: boolean }) => void };
+export type Avatar = { root: THREE.Group; ready?: Promise<void>; dispose?: () => void; update: (o: { dt: number; t: number; moving: boolean; pitch: number; emote: string | null; armed?: boolean; seated?: boolean; carrying?: boolean; noTorch?: boolean }) => void };
 
 export function buildAvatar(id: CharId, mat: (p: THREE.MeshStandardMaterialParameters) => THREE.Material, low: boolean): Avatar {
   if (id === "raja_iblis") return buildRajaIblis();
@@ -85,10 +85,14 @@ export function buildAvatar(id: CharId, mat: (p: THREE.MeshStandardMaterialParam
   // legs (pivot at hip)
   const mkLeg = (x: number) => {
     const g = new THREE.Group(); g.position.set(x, 0.5, 0);
-    const leg = cap(0.075, 0.3, P.pants); leg.position.y = -0.23; g.add(leg);
+    const leg = cap(0.075, 0.1, P.pants); leg.position.y = -0.115; g.add(leg);
+    const shin = new THREE.Group(); shin.position.y = -.23; g.add(shin);
+    const lower = cap(.074, .08, P.pants); lower.position.y = -.1; shin.add(lower);
     const shoe = box(0.15, 0.1, 0.24, P.shoe); shoe.position.set(0, -0.46, -0.04); g.add(shoe);
     const sole = box(0.16, 0.035, 0.25, 0x0b0b0c); sole.position.set(0, -0.505, -0.04); g.add(sole);
     const knee = new THREE.Mesh(new THREE.SphereGeometry(0.078, seg, seg), m(P.pants)); knee.position.y = -0.2; g.add(knee);
+    shin.attach(shoe); shin.attach(sole);
+    g.userData["shin"] = shin;
     body.add(g); return g;
   };
   const legL = mkLeg(-0.1), legR = mkLeg(0.1);
@@ -117,6 +121,7 @@ export function buildAvatar(id: CharId, mat: (p: THREE.MeshStandardMaterialParam
       t.rotation.x = Math.PI / 2; t.position.set(0, -0.42, -0.09); g.add(t);
       const lens = new THREE.Mesh(new THREE.CircleGeometry(0.034, 10), new THREE.MeshBasicMaterial({ color: 0xfff6d8 }));
       lens.position.set(0, -0.42, -0.201); lens.rotation.y = Math.PI; g.add(lens);
+      t.userData["torch"] = true; lens.userData["torch"] = true;
     }
     body.add(g); return g;
   };
@@ -141,12 +146,14 @@ export function buildAvatar(id: CharId, mat: (p: THREE.MeshStandardMaterialParam
 
   let ph = 0, blinkAt = 2 + Math.random() * 3, curFace: Face = "open";
   const setFace = (f: Face) => { if (f !== curFace) { curFace = f; faceMat.map = faceTex(P.iris, P.girl, f); faceMat.needsUpdate = true; } };
-  const update: Avatar["update"] = ({ dt, t, moving, pitch, emote, armed = false }) => {
+  const update: Avatar["update"] = ({ dt, t, moving, pitch, emote, armed = false, seated = false, carrying = false, noTorch = false }) => {
     // The uploaded gun includes its own animated hands and forearms.
     armL.visible = armR.visible = !armed;
+    armR.children.forEach((o) => { if (o.userData["torch"]) o.visible = !noTorch; });
     if (moving) ph += dt * 10; else ph *= Math.exp(-dt * 8);
     const sw = moving ? Math.sin(ph) : Math.sin(ph) * 0.3;
     legL.rotation.set(sw * 0.65, 0, 0); legR.rotation.set(-sw * 0.65, 0, 0);
+    for (const leg of [legL, legR]) { const shin = leg.userData["shin"] as THREE.Group; shin.rotation.x = seated ? -Math.PI / 2 : 0; if (seated) leg.rotation.x = Math.PI / 2; }
     armL.rotation.set(-sw * 0.5, 0, -0.08); armR.rotation.set(sw * 0.35 + 0.5, 0, 0.08);
     body.position.y = moving ? Math.abs(Math.cos(ph)) * 0.04 : Math.sin(t * 2) * 0.006;
     body.rotation.set(0, 0, 0);
@@ -162,6 +169,8 @@ export function buildAvatar(id: CharId, mat: (p: THREE.MeshStandardMaterialParam
     else if (e === "hug") { const sq = Math.abs(s(3)) * 0.08; armL.rotation.set(1.35, 0.3, 1.05 + sq); armR.rotation.set(1.5, -0.3, -1.05 - sq); body.rotation.set(-0.12, 0, s(1.6) * 0.06); body.position.y = sq * 0.15; head.rotation.set(-0.1, 0.45, 0.22); setFace("shut"); }
     else if (e === "kiss") { body.rotation.set(-0.16 - Math.abs(s(2)) * 0.05, 0, 0); head.rotation.set(-0.18, 0.2, 0.28); armL.rotation.set(1.25, 0.2, 0.75); armR.rotation.set(0.9, -0.2, -0.6); legL.rotation.x = -0.15; }
     if (body.position.x && e !== "scared") body.position.x = 0;
+    if (seated) { body.position.y = 0; legL.rotation.set(Math.PI / 2, 0, 0); legR.rotation.set(Math.PI / 2, 0, 0); }
+    if (carrying) armR.rotation.set(1.15, 0, .08);
     // eyes
     if (e === "shy" || e === "kiss") setFace("shy");
     else if (e === "laugh" || e === "hug") setFace("shut");

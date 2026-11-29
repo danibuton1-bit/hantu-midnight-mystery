@@ -66,12 +66,12 @@ export function buildRajaIblis(): Avatar {
   });
   return {
     root, ready,
-    update({ dt, t, moving, emote }) {
+    update({ dt, t, moving, emote, seated = false }) {
       if (!mixer) return;
       emoteLayer?.restore();
       mixer.timeScale = moving ? 1.35 : 1;
       mixer.update(dt);
-      emoteLayer?.apply(emote, t, dt);
+      emoteLayer?.apply(seated ? "sit" : emote, t, dt);
     },
     dispose() {
       disposed = true;

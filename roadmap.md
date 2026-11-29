@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Home Girl: ambil/taruh/makan kue, duduk/berdiri, buka/tutup kulkas; verify actual model and two-player synchronization
 - [x] Current request: Raja Iblis poster, instant lobby character synchronization, and skeletal emotes; verified with two players
 - [x] Raja Iblis: repository-bound animated GLB, free lobby-mail claim, vault equip and visual verification
 - [ ] Mark 23 GLB hunter weapon, seven-round unlimited ammunition, reload and multiplayer effects

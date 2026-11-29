@@ -8,6 +8,8 @@ import { buildAvatar, nameTag, type Avatar } from "./avatar3d";
 import { buildKuyang, type Kuyang } from "./kuyang3d";
 import { buildKuntilanak, buildPocong } from "./ghosts3d";
 import { getGfx, pixelRatioFor } from "./graphics";
+import { buildKitchenInteractions } from "./kitchen3d";
+import { heldFood, type KitchenState } from "./kitchen";
 
 export const U = 1 / 50;
 /** Weak/old Android phones: lower resolution, cheaper lights and materials, 30 fps. */
@@ -130,6 +132,8 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
   const MAP = opts.map ?? "rumah";
   const STACK = MAP === "hotel";
   const HG = MAP === "homegirl";
+  let kitchen: ReturnType<typeof buildKitchenInteractions> | null = null;
+  let disposed = false;
   const V = mkV(STACK);
   const L1 = LIFTS[0]!; const shaft = { x: L1.x * U, z: L1.y * U, w: 2.0, h: 1.9 };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE && !LOW_END, powerPreference: LOW_END ? "low-power" : "high-performance" });
@@ -151,9 +155,12 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
     scene.add(new THREE.HemisphereLight(0xffffff, 0xf2d6de, 1.6), new THREE.AmbientLight(0xffffff, 0.7));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(18, 14, 6); scene.add(sun);
     new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/pink-kitchen.glb`).then((g) => {
+      if (disposed) return;
       const room = g.scene; room.scale.setScalar(HG_MODEL.s);
       room.position.set(WORLD.w / 2 * U - HG_MODEL.cx * HG_MODEL.s, 0, WORLD.h / 2 * U - HG_MODEL.cz * HG_MODEL.s);
       scene.add(room);
+      kitchen = buildKitchenInteractions(room, scene, camera);
+      canvas.dataset["sceneReady"] = "1";
     }).catch((e: unknown) => console.error("Home Girl model failed to load", e));
   } else scene.add(new THREE.HemisphereLight(opts.amGhost ? 0xc9a0ff : 0x2a2440, opts.amGhost ? 0x402050 : 0x080404, opts.amGhost ? 2.6 : LOW_END ? 0.32 : 0.22));
   if (opts.amGhost && !HG) scene.add(new THREE.AmbientLight(0x9070c0, 0.8));
@@ -315,7 +322,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
     const torch = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 14), metal); torch.rotation.x = Math.PI / 2; torch.position.set(0.28, -0.27, -0.66);
     const head = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.035, 0.08, 14), metal); head.rotation.x = Math.PI / 2; head.position.set(0.28, -0.27, -0.82);
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 16), new THREE.MeshBasicMaterial({ color: 0xfff6d8 })); lens.position.set(0.28, -0.27, -0.861);
-    vm.add(rightH, leftH, torch, head, lens);
+    if (HG) vm.add(rightH, leftH); else vm.add(rightH, leftH, torch, head, lens);
     vm.userData["lens"] = lens;
   } else {
     // ghost: smoky dark claws
@@ -345,6 +352,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
   let scareAt = -1;
   const raycaster = new THREE.Raycaster(); raycaster.far = 3.2;
   return {
+    kitchenReady() { return !!kitchen; },
     resize() {
       const w = canvas.clientWidth, h = canvas.clientHeight;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); vmX = w < h ? -0.13 : 0; vm.scale.setScalar(w < h ? 0.8 : 1);
@@ -365,10 +373,11 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
     frame(st: {
       dt: number; t: number; cam: { x: number; y: number }; yaw: number; pitch: number; moving: boolean; battery: number; near: number;
       keyMask: number; batMask: number; npcs: { kind: string; x: number; y: number }[];
-      others: { id: string; x: number; y: number; yaw: number; visible: boolean; shouting: boolean; ghost: boolean; moving: boolean; pitch: number; emote: string | null; liftY?: number }[];
+      others: { id: string; x: number; y: number; yaw: number; visible: boolean; shouting: boolean; ghost: boolean; moving: boolean; pitch: number; emote: string | null; liftY?: number; seatHeight?: number; carrying?: boolean }[];
       firstPerson: boolean; camH?: number; drone?: { x: number; y: number; h: number; yaw: number } | null;
       /** Hotel lift: cabin height (m), landing door openness per floor (0..1), travel direction, and whether the camera rides it. */
       lift?: { y: number; doors: number[]; dir: number; riding: boolean } | null;
+      kitchen?: { state: KitchenState; me: string };
     }) {
       doors.forEach((dr, i) => {
         const near = !!doorOpen[i];
@@ -410,7 +419,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
       } else { for (const m of Object.values(scareModels)) m.root.visible = false; scareLight.intensity = 0; }
       const jolt = sa >= 0 && sa < 1.4 ? (1 - sa / 1.4) * 0.09 : 0;
       camera.rotation.set(st.pitch + shake + (Math.random() - 0.5) * jolt, st.yaw + (Math.random() - 0.5) * jolt, (Math.random() - 0.5) * jolt * 0.8);
-      vm.visible = st.firstPerson && !HG;
+      vm.visible = st.firstPerson && (!HG || (!!st.kitchen && !!heldFood(st.kitchen.state, st.kitchen.me)));
       vm.position.set(vmX + Math.cos(bobT * 0.5) * 0.02, bob * 0.6, 0);
       // flashlight power
       if (opts.drone || HG) flash.intensity = 0;
@@ -439,10 +448,10 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
       for (const o of st.others) {
         const p = players[o.id]; if (!p) continue;
         const ov = V(o.x, o.y); const ob = o.liftY ?? ov.b, ox = ov.x, oz = ov.z;
-        p.light.visible = o.visible && !o.ghost;
+        p.light.visible = o.visible && !o.ghost && !HG;
         if (p.av) {
-          p.av.root.visible = o.visible; p.av.root.position.set(ox, ob, oz); p.av.root.rotation.y = o.yaw;
-          if (o.visible) p.av.update({ dt: st.dt, t: st.t, moving: o.moving, pitch: o.pitch, emote: o.emote });
+          p.av.root.visible = o.visible; p.av.root.position.set(ox, o.seatHeight !== undefined ? o.seatHeight - .5 : ob, oz); p.av.root.rotation.y = o.yaw;
+          if (o.visible) p.av.update({ dt: st.dt, t: st.t, moving: o.moving, pitch: o.pitch, emote: o.emote, seated: o.seatHeight !== undefined, carrying: !!o.carrying, noTorch: HG });
         }
         if (p.ku) {
           p.ku.root.visible = o.visible; p.ku.root.position.x = ox; p.ku.root.position.z = oz; p.ku.root.rotation.y = o.yaw + Math.PI;
@@ -460,6 +469,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
         p.shout.visible = o.visible && o.shouting; p.shout.position.set(ox, ob + 2.1 + Math.sin(st.t * 12) * 0.05, oz);
       }
       theme.update(st.t, st.dt, st.cam);
+      if (kitchen && st.kitchen) kitchen.update(st.kitchen.state, st.kitchen.me, st.dt, st.others);
       renderer.render(scene, camera);
     },
     setNightVision(on: boolean) {
@@ -474,10 +484,10 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
     pick(clientX: number, clientY: number): string | null {
       const r = canvas.getBoundingClientRect();
       raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
-      const hit = raycaster.intersectObjects(pickables, false)[0];
+      const hit = raycaster.intersectObjects([...pickables, ...(kitchen?.pickables ?? [])].filter((o) => o.visible), false)[0];
       return (hit?.object.userData["pick"] as string | undefined) ?? null;
     },
-    dispose() { renderer.dispose(); },
+    dispose() { disposed = true; kitchen?.dispose(); renderer.dispose(); delete canvas.dataset["sceneReady"]; },
   };
 }
 export { WORLD };

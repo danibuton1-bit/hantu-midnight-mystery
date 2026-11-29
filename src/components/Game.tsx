@@ -19,6 +19,7 @@ import { ExitMatchButton } from "./ExitMatchButton";
 import { awardMatch } from "@/lib/stats";
 import { Button } from "./ui/button";
 import { SurvivalRadio } from "./SurvivalRadio";
+import { applyKitchenAction, heldFood, isKitchenState, kitchenOptions, KITCHEN_TABLE, newKitchen, seatedAt, type KitchenAction, type KitchenOption, type KitchenState } from "@/lib/kitchen";
 
 export type GamePlayer = { id: string; nama: string; username: string; karakter: CharId; role: "ghost" | "hunter" | null; status: string; pref?: string };
 type Live = { yaw: number; x: number; y: number; tx: number; ty: number; status: string; shoutUntil: number; moving: boolean; battery: number; pitch: number; emote: string | null; emoteUntil: number };
@@ -34,8 +35,8 @@ export function squadBots(players: { karakter: string }[], bots = true): GamePla
   return Array.from({ length: n }, (_, i) => ({ id: `${BOT_MATE_PREFIX}${i}`, nama: BOT_NAMES[i]!, username: "", karakter: free[i % Math.max(1, free.length)] ?? "raka", role: "hunter" as const, status: "alive" }));
 }
 
-export function Game({ code, me, kode = "", players, startedAt, isHost, onBackToLobby, onLeave, map = "rumah", bots = false }: {
-  code: string; me: string; kode?: string; players: GamePlayer[]; startedAt: number; isHost: boolean; onBackToLobby: () => void; onLeave: () => void; map?: MapId; bots?: boolean;
+export function Game({ code, me, kode = "", players, startedAt, isHost, roomHostId, onBackToLobby, onLeave, map = "rumah", bots = false }: {
+  code: string; me: string; kode?: string; players: GamePlayer[]; startedAt: number; isHost: boolean; roomHostId?: string; onBackToLobby: () => void; onLeave: () => void; map?: MapId; bots?: boolean;
 }) {
   // only when the match/map starts — calling it on every render used to slam every open door shut
   useMemo(() => applyMap(map), [map]);
@@ -43,6 +44,8 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
   const [riding, setRiding] = useState(false);
   const liftRef = useRef<(dir?: "up" | "down") => void>(() => {});
   const doorRef = useRef<(i?: number) => void>(() => {});
+  const kitchenRef = useRef<(action: KitchenAction) => void>(() => {});
+  const [kitchenActions, setKitchenActions] = useState<KitchenOption[]>([]);
   const [nearDoor, setNearDoor] = useState<{ i: number; open: boolean } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const joy = useRef({ x: 0, y: 0 });
@@ -106,6 +109,11 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       const r = cv.getBoundingClientRect(); const locked = document.pointerLockElement === cv;
       const hit = sc.pick(locked ? r.left + r.width / 2 : e.clientX, locked ? r.top + r.height / 2 : e.clientY);
       if (!hit) return;
+      if (HG && hit.startsWith("kitchen:")) {
+        const target = hit.slice(8);
+        const action = kitchenOptions(kitchenState, me, meL).find((o) => o.target === target || (target.startsWith("cake-") && o.kind === "place"));
+        if (action) kitchenRef.current(action); return;
+      }
       if (hit.startsWith("door:")) doorRef.current(Number(hit.slice(5))); else liftRef.current(hit as "up" | "down");
     };
     cv.addEventListener("pointerdown", onTapStart); cv.addEventListener("pointerup", onTapEnd);
@@ -115,6 +123,43 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
     const notify = (m: string) => { setToast(m); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => setToast(null), 2600); };
 
     const ch = supabase.channel(`game-${code}`, { config: { broadcast: { self: false } } });
+    let kitchenState = newKitchen();
+    const hostId = roomHostId ?? players.find((p) => p.id === me && isHost)?.id ?? players[0]?.id;
+    const round = String(startedAt);
+    const syncSeating = (before: KitchenState) => {
+      for (const [id, l] of Object.entries(live)) {
+        const seat = seatedAt(kitchenState, id), previous = seatedAt(before, id);
+        if (seat) { l.x = l.tx = seat.x; l.y = l.ty = seat.y; if (previous?.id !== seat.id) l.yaw = Math.atan2(seat.x - KITCHEN_TABLE.x, seat.y - KITCHEN_TABLE.y); l.moving = false; }
+        else if (previous) { const exit = move(previous.exit.x, previous.exit.y, 0, 0); l.x = l.tx = exit.x; l.y = l.ty = exit.y; }
+      }
+    };
+    const publishKitchen = () => void ch.send({ type: "broadcast", event: "kitchen-state", payload: { round, host: me, state: kitchenState } });
+    const actKitchen = (id: string, action: KitchenAction) => {
+      const actor = live[id]; if (!HG || !isHost || !actor || ended || Date.now() < startedAt) return;
+      const before = structuredClone(kitchenState);
+      if (!applyKitchenAction(kitchenState, id, actor, action)) return;
+      syncSeating(before); publishKitchen();
+      if (action.kind === "eat") { showEmote(id, "laugh"); void ch.send({ type: "broadcast", event: "emote", payload: { id, e: "laugh" } }); }
+      if (id === me) { audio.click(); if (action.kind === "take") audio.pickup(); if (action.kind === "fridge") audio.creak(); if (action.kind === "eat") { showEmote(me, "laugh"); notify("Kuenya dimakan!"); } }
+    };
+    ch.on("broadcast", { event: "kitchen-action" }, ({ payload }) => {
+      const p = payload as { round?: string; id?: string; action?: KitchenAction };
+      if (p.round === round && typeof p.id === "string" && p.action && typeof p.action.target === "string") actKitchen(p.id, p.action);
+    });
+    ch.on("broadcast", { event: "kitchen-state" }, ({ payload }) => {
+      const p = payload as { round?: string; host?: string; state?: unknown };
+      if (!HG || isHost || p.round !== round || p.host !== hostId || !isKitchenState(p.state) || p.state.revision < kitchenState.revision) return;
+      const before = kitchenState; kitchenState = structuredClone(p.state); syncSeating(before);
+      const held = heldFood(before, me); if (held && kitchenState.foods[held]?.place === "eaten") notify("Kuenya dimakan!");
+    });
+    ch.on("broadcast", { event: "kitchen-sync" }, ({ payload }) => { if (HG && isHost && (payload as { round?: string }).round === round) publishKitchen(); });
+    let kitchenLock = 0;
+    kitchenRef.current = (action) => {
+      if (!HG || !sc.kitchenReady() || ended || Date.now() < startedAt || performance.now() < kitchenLock) return;
+      kitchenLock = performance.now() + 350;
+      if (isHost) actKitchen(me, action);
+      else { audio.click(); void ch.send({ type: "broadcast", event: "kitchen-action", payload: { round, id: me, action } }); }
+    };
     const setStatus = (id: string, s: string) => {
       const l = live[id]; if (!l || l.status === s || l.status !== "alive") return;
       l.status = s;
@@ -132,7 +177,8 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
     ch.on("broadcast", { event: "pos" }, ({ payload }) => {
       const p = payload as { id: string; a?: number; p?: number; x: number; y: number; m: boolean; st: string; k: number; b: number };
       const l = live[p.id]; if (!l) return;
-      l.tx = p.x; l.ty = p.y; l.moving = p.m; if (p.a !== undefined) l.yaw = p.a; if (p.p !== undefined) l.pitch = p.p;
+      const seat = HG ? seatedAt(kitchenState, p.id) : null;
+      l.tx = seat?.x ?? p.x; l.ty = seat?.y ?? p.y; l.moving = seat ? false : p.m; if (p.a !== undefined) l.yaw = p.a; if (p.p !== undefined) l.pitch = p.p;
       if (p.st !== "alive") setStatus(p.id, p.st);
       gainKeys(p.k, false); batMask |= p.b;
     });
@@ -157,7 +203,8 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       setTimeout(() => setBubbles((b) => b.filter((x) => x.k !== k)), 2600);
     };
     ch.on("broadcast", { event: "emote" }, ({ payload }) => { const p = payload as { id: string; e: string; t?: string }; showEmote(p.id, p.e, p.t); });
-    ch.subscribe();
+    ch.subscribe((status) => { if (status === "SUBSCRIBED" && HG) { if (isHost) publishKitchen(); else void ch.send({ type: "broadcast", event: "kitchen-sync", payload: { round } }); } });
+    const kitchenSync = HG && isHost ? window.setInterval(() => { if (!document.hidden) publishKitchen(); }, 2500) : 0;
     const send = (event: string, payload: object) => void ch.send({ type: "broadcast", event, payload });
 
     let emoteCd = 0, walkTo: { x: number; y: number; until: number } | null = null;
@@ -284,7 +331,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       if (meL.status !== "alive" || performance.now() < meL.shoutUntil) return;
       meL.shoutUntil = performance.now() + 2500; audio.shout(); send("shout", { id: me });
     };
-    const kd = (e: KeyboardEvent) => { keysDown.current[e.key.toLowerCase()] = true; if (e.key === " " ) shoutRef.current(); if (e.key.toLowerCase() === "e") { if (liftAt(meL.x, meL.y)) liftRef.current(); else doorRef.current(); } if (e.key.startsWith("Arrow")) e.preventDefault(); };
+    const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return; keysDown.current[e.key.toLowerCase()] = true; if (e.key === " " ) shoutRef.current(); if (e.key.toLowerCase() === "e" && !e.repeat) { if (HG) { const action = kitchenOptions(kitchenState, me, meL)[0]; if (action) kitchenRef.current(action); } else if (liftAt(meL.x, meL.y)) liftRef.current(); else doorRef.current(); } if (e.key.startsWith("Arrow")) e.preventDefault(); };
     const ku = (e: KeyboardEvent) => { keysDown.current[e.key.toLowerCase()] = false; };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
 
@@ -361,7 +408,8 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       let ix = (k["d"] || k["arrowright"] ? 1 : 0) - (k["a"] || k["arrowleft"] ? 1 : 0) + joy.current.x;
       let iy = (k["s"] || k["arrowdown"] ? 1 : 0) - (k["w"] || k["arrowup"] ? 1 : 0) + joy.current.y;
       const mag = Math.hypot(ix, iy); if (mag > 1) { ix /= mag; iy /= mag; }
-      const canMove = !countdown && !ended && meL.status === "alive" && now > stunUntil && !liftS.riding;
+      const seat = HG ? seatedAt(kitchenState, me) : null;
+      const canMove = !countdown && !ended && meL.status === "alive" && now > stunUntil && !liftS.riding && !seat;
       if (walkTo && canMove && now < walkTo.until && Math.hypot(walkTo.x - meL.x, walkTo.y - meL.y) > 38) {
         const a = Math.atan2(walkTo.x - meL.x, walkTo.y - meL.y); meL.yaw = a + Math.PI;
         ix = 0; iy = -1;
@@ -410,7 +458,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       const gl = ghostId ? live[ghostId] : haunt.active ? haunt : undefined;
       const near = !amGhost && gl && meL.status === "alive" ? Math.max(0, 1 - Math.hypot(gl.x - meL.x, gl.y - meL.y) / 360) : 0;
       audio.heartbeat(near); audio.setBreath(amGhost ? 0.25 : near);
-      if (!amGhost && ghostId && gl && meL.status === "alive" && !countdown && !ended) {
+      if (!HG && !amGhost && ghostId && gl && meL.status === "alive" && !countdown && !ended) {
         const d = Math.hypot(gl.x - meL.x, gl.y - meL.y);
         const ang = Math.atan2(gl.x - meL.x, gl.y - meL.y) + Math.PI; const diff = Math.abs(((ang - meL.yaw) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
         if (d < 130 && (lastGhostD - d > 60 || diff < 0.7) && now > scareCd) { scareCd = now + 15000; stunUntil = now + 1500; audio.kuyang(); sc.scare(t); setScare(Math.random()); setTimeout(() => setScare(0), 1400); }
@@ -432,10 +480,11 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       let cam = meL;
       if (meL.status !== "alive") { const alive = Object.entries(live).find(([id, l]) => l.status === "alive" && all.find((p) => p.id === id)?.role === "hunter"); if (alive) cam = alive[1]; }
       const fp = cam === meL;
-      sc.frame({ dt, t, cam, yaw: fp ? meL.yaw : cam.yaw, pitch: fp ? pitch : 0, moving: meL.moving, battery: meL.battery, near, keyMask, batMask, npcs, firstPerson: fp && meL.status === "alive", lift: MAP_ID === "hotel" ? { y: liftS.y, doors: liftS.doors, dir: liftS.to === 2 ? 1 : -1, riding: liftS.riding && fp } : null, drone: now - droneAt < 2000 ? droneSt : null,
-        others: all.filter((p) => p.id !== me).map((p) => { const l = live[p.id]!; return { id: p.id, x: l.x, y: l.y, yaw: l.yaw, ghost: p.role === "ghost", shouting: now < l.shoutUntil, visible: l.status === "alive" && l !== cam, moving: l.moving, pitch: l.pitch, emote: now < l.emoteUntil && !(PAIR_EMOTES.includes(l.emote ?? "") && l.moving) ? l.emote : null, ...(liftS.moving && liftAt(l.x, l.y) ? { liftY: liftS.y } : {}) }; }) });
+      sc.frame({ dt, t, cam, yaw: fp ? meL.yaw : cam.yaw, pitch: fp ? pitch : 0, moving: meL.moving, battery: meL.battery, near: HG ? 0 : near, keyMask, batMask, npcs, firstPerson: fp && meL.status === "alive", ...(seat && fp ? { camH: seat.height + 1.05 } : {}), ...(HG ? { kitchen: { state: kitchenState, me } } : {}), lift: MAP_ID === "hotel" ? { y: liftS.y, doors: liftS.doors, dir: liftS.to === 2 ? 1 : -1, riding: liftS.riding && fp } : null, drone: now - droneAt < 2000 ? droneSt : null,
+        others: all.filter((p) => p.id !== me).map((p) => { const l = live[p.id]!; const seated = HG ? seatedAt(kitchenState, p.id) : null; return { id: p.id, x: l.x, y: l.y, yaw: l.yaw, carrying: HG && !!heldFood(kitchenState, p.id), ...(seated ? { seatHeight: seated.height } : {}), ghost: p.role === "ghost", shouting: now < l.shoutUntil, visible: l.status === "alive" && l !== cam, moving: l.moving, pitch: l.pitch, emote: now < l.emoteUntil && !(PAIR_EMOTES.includes(l.emote ?? "") && l.moving) ? l.emote : null, ...(liftS.moving && liftAt(l.x, l.y) ? { liftY: liftS.y } : {}) }; }) });
       if (now - hudT > 200) {
         hudT = now;
+        if (HG) { const actions = !ended && !countdown && sc.kitchenReady() ? kitchenOptions(kitchenState, me, meL) : []; setKitchenActions((current) => JSON.stringify(current) === JSON.stringify(actions) ? current : actions); }
         const di = meL.status === "alive" ? nearestDoor(meL.x, meL.y, 140) : -1;
         setNearDoor((cur) => { const nx = di >= 0 ? { i: di, open: !!doorOpen[di] } : null; return cur?.i === nx?.i && cur?.open === nx?.open ? cur : nx; });
         setHud({ time: Math.ceil(timeLeft), keys: [0, 1, 2, 3, 4].filter((i) => keyMask & (1 << i)).length, battery: meL.battery, near, room: roomAt(meL.x, meL.y), cd: countdown ? Math.ceil((startedAt - Date.now()) / 1000) : 0, statuses: Object.fromEntries(Object.entries(live).map(([id, l]) => [id, l.status])) });
@@ -443,7 +492,14 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
     };
 
     raf = requestAnimationFrame(loop);
+    const debugWindow = window as Window & { __homeGirl?: { state: () => { kitchen: KitchenState; players: Record<string, { x: number; y: number; yaw: number }> }; go: (x: number, y: number, yaw?: number, pitch?: number) => void; action: (a: KitchenAction) => void } };
+    if (HG && import.meta.env.DEV) debugWindow.__homeGirl = {
+      state: () => ({ kitchen: structuredClone(kitchenState), players: Object.fromEntries(Object.entries(live).map(([id, l]) => [id, { x: l.x, y: l.y, yaw: l.yaw }])) }),
+      go: (x, y, yaw = meL.yaw, angle = 0) => { meL.x = meL.tx = x; meL.y = meL.ty = y; meL.yaw = yaw; pitch = angle; },
+      action: (a) => kitchenRef.current(a),
+    };
     return () => {
+      clearInterval(kitchenSync); kitchenRef.current = () => {}; setKitchenActions([]); if (HG && import.meta.env.DEV) delete debugWindow.__homeGirl;
       cancelAnimationFrame(raf); clearTimeout(toastTimer); sc.dispose();
       window.removeEventListener("resize", onResize); document.removeEventListener("mousemove", onMouse); cv.removeEventListener("click", onClick);
       cv.removeEventListener("pointerdown", onPD); cv.removeEventListener("pointerdown", onTapStart); cv.removeEventListener("pointerup", onTapEnd); window.removeEventListener("pointermove", onPM); window.removeEventListener("pointerup", onPU);
@@ -497,6 +553,9 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
         <button onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); liftRef.current("down"); }} aria-label="Turun" className="flex size-12 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground">▼</button>
       </div>}
       {!onLift && nearDoor && hud.cd === 0 && <button onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); doorRef.current(nearDoor.i); }} className="absolute bottom-40 left-1/2 z-20 -translate-x-1/2 rounded-lg border-2 border-gold bg-card/90 px-5 py-2 font-horror text-lg text-gold">{nearDoor.open ? "TUTUP PINTU" : "BUKA PINTU"}</button>}
+      {HG && kitchenActions.length > 0 && !outcome && <div className="absolute bottom-64 right-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+        {kitchenActions.map((action) => <Button key={action.kind + action.target} variant="secondary" className="min-h-12 border border-border bg-card/95 px-4 text-foreground" onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); kitchenRef.current(action); }}>{action.label}</Button>)}
+      </div>}
       {riding && <div className="pointer-events-none absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded bg-void/70 px-3 py-1 font-horror text-xl text-gold animate-pulse">LIFT BERGERAK...</div>}
       {hud.cd > 0 && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-void/60 text-center"><div className="w-full bg-primary/80 py-2 font-horror text-2xl tracking-widest text-primary-foreground">PERTANDINGAN DIMULAI · {MAPS.find((m) => m.id === map)?.nama.toUpperCase()}</div><div key={hud.cd} className="mt-4 font-horror text-[9rem] leading-none text-gold drop-shadow-[0_0_30px_hsl(350_80%_40%)] animate-in zoom-in-50 duration-300">{hud.cd}</div><p className="mt-3 px-6 text-foreground">{amGhost ? "KAMU HANTU ASAP. Kagetkan para pemburu!" : HG ? "KAMU PEMBURU. Bertahanlah sampai waktu habis!" : "KAMU PEMBURU. Cari 5 kunci dan kabur!"}</p></div>}
       {toast && <div className="absolute left-1/2 top-20 -translate-x-1/2 rounded-lg border border-gold bg-card/90 px-4 py-2 text-center text-sm font-bold text-gold">{toast}</div>}
