@@ -266,8 +266,8 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
   // exit gate
   const gateMat = Mat({ color: 0x8b0d17, emissive: 0x8b0d17, emissiveIntensity: 0.6 });
   const gate = new THREE.Mesh(new THREE.TorusGeometry(EXIT.r * U, 0.08, 8, 32), gateMat);
-  { const v = V(EXIT.x, EXIT.y); gate.position.set(v.x, v.b + EXIT.r * U + 0.1, v.z); } gate.rotation.y = Math.PI / 2; scene.add(gate);
-  const gateLight = new THREE.PointLight(0x8b0d17, 2, 5); gateLight.position.copy(gate.position); scene.add(gateLight);
+  { const v = V(EXIT.x, EXIT.y); gate.position.set(v.x, v.b + EXIT.r * U + 0.1, v.z); } gate.rotation.y = Math.PI / 2; if (!HG) scene.add(gate);
+  const gateLight = new THREE.PointLight(0x8b0d17, 2, 5); gateLight.position.copy(gate.position); if (!HG) scene.add(gateLight);
 
   const tl = new THREE.TextureLoader();
   const texCache: Record<string, THREE.Texture> = {};
@@ -423,7 +423,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
       }
       const open = st.keyMask === 31;
       gateMat.color.set(open ? 0x59e36b : 0x8b0d17); gateMat.emissive.set(open ? 0x59e36b : 0x8b0d17); gateLight.color.set(open ? 0x59e36b : 0x8b0d17);
-      keys.forEach((k, i) => { const on = !(st.keyMask & (1 << i)); k.sprite.visible = on; k.sprite.position.y = (k.sprite.userData["b"] as number) + 0.12; });
+      keys.forEach((k, i) => { const on = !(st.keyMask & (1 << i)); k.sprite.visible = on && !HG; k.sprite.position.y = (k.sprite.userData["b"] as number) + 0.12; });
       bats.forEach((b, i) => { const on = !(st.batMask & (1 << i)); b.sprite.visible = on && !HG; });
       for (const k of Object.values(npcKuyangs)) k.root.visible = false;
       st.npcs.forEach((n, i) => {

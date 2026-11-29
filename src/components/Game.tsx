@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { batterySvg, characterSvg, CHARACTERS, exclaimSvg, ghostSvg, keySvg, kuntilanakSvg, hoodieSvg, loadImg, pocongSvg, type CharId } from "@/lib/art";
 import { audio } from "@/lib/audio";
 import { newHaunt, stepHaunt, SPAWN_DIST } from "@/lib/haunt";
-import { BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WALLS, WORLD, decideOutcome, EXIT, GAME_SECONDS, GHOST_SPAWN, HUNTER_SPAWNS, KEYS, move, roomAt, TOTAL_KEYS, applyMap, hasFlashlight, liftAt, liftArrive, liftExit, LIFTS, MAP_ID, MAPS, DOORS, doorOpen, setDoorOpen, nearestDoor, FLOOR2_H, FLOOR2_Y, type MapId } from "@/lib/game";
+import { HG_ROOM, BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WALLS, WORLD, decideOutcome, EXIT, GAME_SECONDS, GHOST_SPAWN, HUNTER_SPAWNS, KEYS, move, roomAt, TOTAL_KEYS, applyMap, hasFlashlight, liftAt, liftArrive, liftExit, LIFTS, MAP_ID, MAPS, DOORS, doorOpen, setDoorOpen, nearestDoor, FLOOR2_H, FLOOR2_Y, type MapId } from "@/lib/game";
 import { CharImg, EmoteIcon, EmoteWheel } from "./Art";
 import { Bubble } from "./Social";
 import { Joystick } from "./Joystick";
@@ -67,6 +67,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
   const [scare, setScare] = useState(0);
   const ambushRef = useRef<() => void>(() => {});
 
+  const HG = map === "homegirl";
   const meP = players.find((p) => p.id === me)!;
   const amGhost = meP.role === "ghost";
 
@@ -78,7 +79,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
     const live: Record<string, Live> = {};
     all.forEach((p) => {
       const s = p.role === "ghost" ? GHOST_SPAWN : HUNTER_SPAWNS[hunters.indexOf(p) % 3]!;
-      live[p.id] = { yaw: p.role === "ghost" ? 0 : Math.PI, x: s.x, y: s.y, tx: s.x, ty: s.y, status: "alive", shoutUntil: 0, moving: false, battery: 100, pitch: 0, emote: null, emoteUntil: 0 };
+      live[p.id] = { yaw: HG ? Math.atan2(s.x - (HG_ROOM.x + HG_ROOM.w / 2), s.y - (HG_ROOM.y + HG_ROOM.h / 2)) : p.role === "ghost" ? 0 : Math.PI, x: s.x, y: s.y, tx: s.x, ty: s.y, status: "alive", shoutUntil: 0, moving: false, battery: 100, pitch: 0, emote: null, emoteUntil: 0 };
     });
     let keyMask = 0, batMask = 0, ended = false, lastSend = 0, lastStep = 0, stunUntil = 0, npcCd = 0;
     const meL = live[me]!;
@@ -260,8 +261,8 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
           if (Math.hypot(p.x - l.x, p.y - l.y) < st * 0.3) { b.stuck += dt; if (b.stuck > 0.25) { b.dir = b.dir ? -b.dir : Math.PI / 2; b.stuck = 0; } } else if (b.dir && Math.random() < dt * 0.8) b.dir = 0;
           ang = Math.atan2(p.y - l.y, p.x - l.x);
           l.x = l.tx = p.x; l.y = l.ty = p.y; l.moving = true; l.yaw = -ang - Math.PI / 2;
-          KEYS.forEach((key) => { if (!(keyMask & (1 << key.id)) && Math.hypot(key.x - l.x, key.y - l.y) < 34) gainKeys(1 << key.id, false); });
-          if (keyMask === 31 && Math.hypot(EXIT.x - l.x, EXIT.y - l.y) < EXIT.r) setStatus(b.id, "escaped");
+          if (!HG) KEYS.forEach((key) => { if (!(keyMask & (1 << key.id)) && Math.hypot(key.x - l.x, key.y - l.y) < 34) gainKeys(1 << key.id, false); });
+          if (!HG && keyMask === 31 && Math.hypot(EXIT.x - l.x, EXIT.y - l.y) < EXIT.r) setStatus(b.id, "escaped");
           else if (ghostId && ghostId !== BOT_GHOST_ID && gd < CATCH_DIST) { setStatus(b.id, "caught"); send("caught", { id: b.id }); }
         } else l.moving = false;
         if (now - b.send > 100) { b.send = now; send("pos", { id: b.id, x: Math.round(l.x), y: Math.round(l.y), a: Math.round(l.yaw * 100) / 100, m: l.moving, st: l.status, k: keyMask, b: 0 }); }
@@ -384,7 +385,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       if (isHost && !countdown && !ended) botDoors(now);
       if (now - mapT > 120) { mapT = now; drawMap(); }
       let npcs: { kind: string; x: number; y: number }[] = [];
-      if (!amGhost && meL.status === "alive" && !countdown && !ended && !liftS.riding) {
+      if (!HG && !amGhost && meL.status === "alive" && !countdown && !ended && !liftS.riding) {
         const hit = stepHaunt(haunt, now, dt, meL, hauntPlace);
         if (hit) {
           stunUntil = now + 1200; meL.battery = Math.max(0, meL.battery - 15);
@@ -396,9 +397,9 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       }
       if (!amGhost && meL.status === "alive" && !countdown && !ended) {
         meL.battery = hasFlashlight(MAP_ID) ? Math.max(0, meL.battery - dt * 1.1) : 100;
-        KEYS.forEach((key) => { if (!(keyMask & (1 << key.id)) && Math.hypot(key.x - meL.x, key.y - meL.y) < 34) gainKeys(1 << key.id, true); });
+        if (!HG) KEYS.forEach((key) => { if (!(keyMask & (1 << key.id)) && Math.hypot(key.x - meL.x, key.y - meL.y) < 34) gainKeys(1 << key.id, true); });
         if (hasFlashlight(MAP_ID)) BATTERIES.forEach((b) => { if (!(batMask & (1 << b.id)) && Math.hypot(b.x - meL.x, b.y - meL.y) < 34) { batMask |= 1 << b.id; meL.battery = Math.min(100, meL.battery + 60); audio.pickup(); notify("Baterai senter terisi!"); } });
-        if (keyMask === 31 && Math.hypot(EXIT.x - meL.x, EXIT.y - meL.y) < EXIT.r) setStatus(me, "escaped");
+        if (!HG && keyMask === 31 && Math.hypot(EXIT.x - meL.x, EXIT.y - meL.y) < EXIT.r) setStatus(me, "escaped");
       }
       if (amGhost && !countdown && !ended) {
       }
@@ -463,11 +464,11 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-void">
       <canvas ref={canvasRef} className="h-full w-full touch-none" style={{ filter: spectating ? "grayscale(1) contrast(1.1)" : amGhost ? "saturate(1.3) hue-rotate(-20deg)" : undefined }} />
-      <div className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,${0.75 + hud.near * 0.2}) 100%)`, boxShadow: hud.near > 0.3 ? `inset 0 0 ${80 * hud.near}px rgba(170,0,20,.6)` : undefined }} />
+      {!HG && <div className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,${0.75 + hud.near * 0.2}) 100%)`, boxShadow: hud.near > 0.3 ? `inset 0 0 ${80 * hud.near}px rgba(170,0,20,.6)` : undefined }} />}
       {/* HUD */}
       <div className="absolute inset-x-0 top-0 flex items-start gap-2 p-2">
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-card/80 px-3 py-1.5 text-sm">
-          <span className="flex items-center gap-1 text-gold"><KeyRound className="size-4" />Kunci {hud.keys}/{TOTAL_KEYS}{hud.keys >= TOTAL_KEYS && " · Kabur!"}</span>
+          {!HG && <span className="flex items-center gap-1 text-gold"><KeyRound className="size-4" />Kunci {hud.keys}/{TOTAL_KEYS}{hud.keys >= TOTAL_KEYS && " · Kabur!"}</span>}
           {!amGhost && hasFlashlight(MAP_ID) && <span className="flex items-center gap-1"><Battery className="size-4" />{Math.round(hud.battery)}%</span>}
         </div>
         <div className="flex flex-1 flex-wrap justify-center gap-1">
@@ -497,7 +498,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       </div>}
       {!onLift && nearDoor && hud.cd === 0 && <button onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); doorRef.current(nearDoor.i); }} className="absolute bottom-40 left-1/2 z-20 -translate-x-1/2 rounded-lg border-2 border-gold bg-card/90 px-5 py-2 font-horror text-lg text-gold">{nearDoor.open ? "TUTUP PINTU" : "BUKA PINTU"}</button>}
       {riding && <div className="pointer-events-none absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded bg-void/70 px-3 py-1 font-horror text-xl text-gold animate-pulse">LIFT BERGERAK...</div>}
-      {hud.cd > 0 && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-void/60 text-center"><div className="w-full bg-primary/80 py-2 font-horror text-2xl tracking-widest text-primary-foreground">PERTANDINGAN DIMULAI · {MAPS.find((m) => m.id === map)?.nama.toUpperCase()}</div><div key={hud.cd} className="mt-4 font-horror text-[9rem] leading-none text-gold drop-shadow-[0_0_30px_hsl(350_80%_40%)] animate-in zoom-in-50 duration-300">{hud.cd}</div><p className="mt-3 px-6 text-foreground">{amGhost ? "KAMU HANTU ASAP. Kagetkan para pemburu!" : "KAMU PEMBURU. Cari 5 kunci dan kabur!"}</p></div>}
+      {hud.cd > 0 && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-void/60 text-center"><div className="w-full bg-primary/80 py-2 font-horror text-2xl tracking-widest text-primary-foreground">PERTANDINGAN DIMULAI · {MAPS.find((m) => m.id === map)?.nama.toUpperCase()}</div><div key={hud.cd} className="mt-4 font-horror text-[9rem] leading-none text-gold drop-shadow-[0_0_30px_hsl(350_80%_40%)] animate-in zoom-in-50 duration-300">{hud.cd}</div><p className="mt-3 px-6 text-foreground">{amGhost ? "KAMU HANTU ASAP. Kagetkan para pemburu!" : HG ? "KAMU PEMBURU. Bertahanlah sampai waktu habis!" : "KAMU PEMBURU. Cari 5 kunci dan kabur!"}</p></div>}
       {toast && <div className="absolute left-1/2 top-20 -translate-x-1/2 rounded-lg border border-gold bg-card/90 px-4 py-2 text-center text-sm font-bold text-gold">{toast}</div>}
       {spectating && !outcome && <div className="absolute inset-x-0 top-28 text-center font-horror text-2xl text-foreground">KAMU JADI PENONTON</div>}
       <div className="pointer-events-none absolute left-1/2 top-32 flex -translate-x-1/2 flex-col items-center gap-1">
@@ -510,10 +511,10 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       {amGhost && !spectating && <button onPointerDown={() => ambushRef.current()} className="absolute bottom-8 right-6 flex size-20 flex-col items-center justify-center rounded-full border-2 border-primary bg-blood/80 text-[10px] font-bold text-primary-foreground glow-blood"><Ghost className="size-6" />KAGETKAN</button>}
       {scare > 0 && <div className="pointer-events-none absolute inset-0 z-50 animate-pulse" style={{ boxShadow: "inset 0 0 160px hsl(350 90% 30% / .9)" }} />}
       {/* minimap */}
-      <div className="pointer-events-none absolute right-2 top-12 rounded-md border border-border bg-void/70 p-1">
+      {!HG && <div className="pointer-events-none absolute right-2 top-12 rounded-md border border-border bg-void/70 p-1">
         <canvas ref={mapRef} width={150} height={100} className="block h-[100px] w-[150px]" />
         <div className="mt-0.5 flex justify-between px-0.5 text-[8px] text-muted-foreground"><span className="text-gold">● kunci</span><span className="text-chart-4">▮ baterai</span><span className="text-primary">◯ keluar</span></div>
-      </div>
+      </div>}
       {/* in-game chat */}
       <div className="absolute bottom-40 left-2 flex w-60 flex-col gap-1">
         {chatLog.map((m) => <Bubble key={m.k} m={m} mine={m.id === me} />)}
