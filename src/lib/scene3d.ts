@@ -1,6 +1,7 @@
 // First-person 3D renderer for the shared 2D game world. World px -> meters via U.
 import * as THREE from "three";
-import { BATTERIES, DOORS, DOOR_W, EXIT, FLOOR2_H, FLOOR2_Y, KEYS, LIFTS, ROOMS, WALLS, WORLD, doorOpen, type MapId, type Rect } from "./game";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { BATTERIES, HG_MODEL, DOORS, DOOR_W, EXIT, FLOOR2_H, FLOOR2_Y, KEYS, LIFTS, ROOMS, WALLS, WORLD, doorOpen, type MapId, type Rect } from "./game";
 import { audio } from "./audio";
 import { CHARACTERS, isChar, type CharId } from "./art";
 import { buildAvatar, nameTag, type Avatar } from "./avatar3d";
@@ -128,6 +129,7 @@ type Ent = { sprite: THREE.Sprite; light?: THREE.PointLight };
 export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "ghost"; amGhost: boolean; imgs: Record<string, string>; drone?: boolean; map?: MapId }) {
   const MAP = opts.map ?? "rumah";
   const STACK = MAP === "hotel";
+  const HG = MAP === "homegirl";
   const V = mkV(STACK);
   const L1 = LIFTS[0]!; const shaft = { x: L1.x * U, z: L1.y * U, w: 2.0, h: 1.9 };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE && !LOW_END, powerPreference: LOW_END ? "low-power" : "high-performance" });
@@ -138,20 +140,30 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
   // ghost sees in the dark: bright violet "night vision", thin fog
   const fogCol = opts.amGhost ? 0x1c0a2a : MAP === "kuburan" ? 0x070a14 : 0x000000;
   scene.background = new THREE.Color(fogCol);
-  scene.fog = new THREE.FogExp2(fogCol, opts.drone ? 0.035 : opts.amGhost ? 0.035 : 0.11);
+  scene.fog = new THREE.FogExp2(fogCol, HG ? 0 : opts.drone ? 0.035 : opts.amGhost ? 0.035 : 0.11);
+  if (HG) scene.background = new THREE.Color(0xf6dbe4);
   if (opts.drone) scene.add(new THREE.HemisphereLight(0x8899cc, 0x221111, 1.4));
   const camera = new THREE.PerspectiveCamera(72, 1, 0.05, opts.drone ? 260 : 60);
   camera.rotation.order = "YXZ";
   scene.add(camera);
-  scene.add(new THREE.HemisphereLight(opts.amGhost ? 0xc9a0ff : 0x2a2440, opts.amGhost ? 0x402050 : 0x080404, opts.amGhost ? 2.6 : LOW_END ? 0.32 : 0.22));
-  if (opts.amGhost) scene.add(new THREE.AmbientLight(0x9070c0, 0.8));
+  if (HG) {
+    // bright, neutral light so the kitchen shows its own colours and textures
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xf2d6de, 1.6), new THREE.AmbientLight(0xffffff, 0.7));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(18, 14, 6); scene.add(sun);
+    new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/pink-kitchen.glb`).then((g) => {
+      const room = g.scene; room.scale.setScalar(HG_MODEL.s);
+      room.position.set(WORLD.w / 2 * U - HG_MODEL.cx * HG_MODEL.s, 0, WORLD.h / 2 * U - HG_MODEL.cz * HG_MODEL.s);
+      scene.add(room);
+    }).catch((e: unknown) => console.error("Home Girl model failed to load", e));
+  } else scene.add(new THREE.HemisphereLight(opts.amGhost ? 0xc9a0ff : 0x2a2440, opts.amGhost ? 0x402050 : 0x080404, opts.amGhost ? 2.6 : LOW_END ? 0.32 : 0.22));
+  if (opts.amGhost && !HG) scene.add(new THREE.AmbientLight(0x9070c0, 0.8));
   // drone night vision (toggled from the drone HUD)
   const nv = new THREE.AmbientLight(0x80ff9a, 0); scene.add(nv);
 
   // floors and ceilings per room
   const ceilings: THREE.Mesh[] = [];
   let nvOn = false;
-  for (const r of ROOMS) {
+  for (const r of HG ? [] : ROOMS) {
     const outdoor = MAP === "kuburan" || (MAP === "rumah" && r.name.startsWith("Kuburan"));
     const tex = MAP === "rumahsakit" ? tileTex("#c9d6cf", "#9fb0a8") : MAP === "hotel" ? carpetTex(r.y < 500 ? "#5a1018" : "#18304a") : outdoor ? canvasTex((g, s) => { g.fillStyle = "#1a2414"; g.fillRect(0, 0, s, s); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${40 + Math.random() * 40},${60 + Math.random() * 50},30,.6)`; g.fillRect(Math.random() * s, Math.random() * s, 2, 5); } }, 1) : woodTex(r.floor === "#18222a" ? "#2b3a40" : "#4a2e1e");
     tex.repeat.set(r.w * U / 3, r.h * U / 3);
@@ -169,7 +181,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
   const wallMat = MAP === "rumahsakit" ? Mat({ map: tileTex("#dfe8e2", "#b8c6bf"), roughness: 0.6 }) : MAP === "hotel" ? Mat({ map: wallpaperTex, roughness: 0.9 }) : MAP === "kuburan" ? Mat({ map: stoneTex, roughness: 1 }) : Mat({ map: wallTex, roughness: 0.95 });
   const WALL_HM = MAP === "kuburan" ? 1.5 : WALL_H;
   const furnMat = Mat({ map: woodTex("#3a2214"), roughness: 0.8 });
-  for (const w0 of WALLS) for (const w of splitRect(STACK, w0)) {
+  for (const w0 of HG ? [] : WALLS) for (const w of splitRect(STACK, w0)) {
     const isWall = Math.min(w0.w, w0.h) <= 20;
     const h = isWall ? WALL_HM : 0.9;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w.w * U, h, w.h * U), isWall ? wallMat : furnMat);
@@ -398,10 +410,10 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
       } else { for (const m of Object.values(scareModels)) m.root.visible = false; scareLight.intensity = 0; }
       const jolt = sa >= 0 && sa < 1.4 ? (1 - sa / 1.4) * 0.09 : 0;
       camera.rotation.set(st.pitch + shake + (Math.random() - 0.5) * jolt, st.yaw + (Math.random() - 0.5) * jolt, (Math.random() - 0.5) * jolt * 0.8);
-      vm.visible = st.firstPerson;
+      vm.visible = st.firstPerson && !HG;
       vm.position.set(vmX + Math.cos(bobT * 0.5) * 0.02, bob * 0.6, 0);
       // flashlight power
-      if (opts.drone) flash.intensity = 0;
+      if (opts.drone || HG) flash.intensity = 0;
       else if (!opts.amGhost) {
         const flick = st.battery < 20 ? (Math.random() < 0.15 ? 0.2 : 1) : Math.random() < 0.008 ? 0.5 : 1;
         const p = st.battery <= 0 ? 0.04 : (0.25 + st.battery / 100 * 0.75) * flick;
@@ -412,7 +424,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { me: CharId | "gho
       const open = st.keyMask === 31;
       gateMat.color.set(open ? 0x59e36b : 0x8b0d17); gateMat.emissive.set(open ? 0x59e36b : 0x8b0d17); gateLight.color.set(open ? 0x59e36b : 0x8b0d17);
       keys.forEach((k, i) => { const on = !(st.keyMask & (1 << i)); k.sprite.visible = on; k.sprite.position.y = (k.sprite.userData["b"] as number) + 0.12; });
-      bats.forEach((b, i) => { const on = !(st.batMask & (1 << i)); b.sprite.visible = on; });
+      bats.forEach((b, i) => { const on = !(st.batMask & (1 << i)); b.sprite.visible = on && !HG; });
       for (const k of Object.values(npcKuyangs)) k.root.visible = false;
       st.npcs.forEach((n, i) => {
         const key = `${n.kind}${i}`;

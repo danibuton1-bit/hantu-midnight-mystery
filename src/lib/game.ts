@@ -59,13 +59,31 @@ const FURNITURE: Rect[] = [
 ];
 
 /** Selectable maps ("MODE"). All share the same grid so keys, spawns and ghost paths stay valid. */
-export type MapId = "rumah" | "rumahsakit" | "kuburan" | "hotel";
+export type MapId = "rumah" | "rumahsakit" | "kuburan" | "hotel" | "homegirl";
 export const MAPS: { id: MapId; nama: string; desc: string; names: string[] }[] = [
   { id: "rumah", nama: "Rumah Tua", desc: "Rumah klasik berhantu, gelap dan berderit.", names: BASE_ROOMS.map((r) => r.name) },
   { id: "rumahsakit", nama: "Rumah Sakit", desc: "Lampu neon berkedip hidup-mati di lorong rumah sakit.", names: ["Lobi IGD", "Lorong Bangsal", "Ruang Operasi", "Kamar Mayat", "Gudang Obat", "Ruang Isolasi"] },
   { id: "kuburan", nama: "Kuburan", desc: "Malam pekat, kabut dan asap di antara nisan.", names: ["Gerbang Makam", "Jalan Setapak", "Makam Tua", "Pohon Beringin", "Rumah Penjaga", "Makam Keramat"] },
   { id: "hotel", nama: "Hotel 2 Lantai", desc: "Naik turun antar lantai dengan lift.", names: ["Lobi Hotel (Lt.1)", "Lorong Lt.1", "Restoran (Lt.1)", "Kamar 201 (Lt.2)", "Lorong Lt.2", "Suite 203 (Lt.2)"] },
+  { id: "homegirl", nama: "Home Girl", desc: "Dapur pink yang terang, tanpa senter.", names: ["Rak Piring", "Kulkas", "Kompor", "Pojok Lemari", "Meja Makan", "Pojok Wastafel"] },
 ];
+/** Home Girl: the uploaded kitchen GLB, drawn as-is (scale s, model point cx/cz at world centre). 25 px per model unit. */
+export const HG_MODEL = { s: 0.5, cx: 2.36, cz: 0.205 };
+/** Kitchen floor inside its own walls, in world px. */
+export const HG_ROOM: Rect = { x: 560, y: 364, w: 380, h: 272 };
+/** Invisible blockers matching the model's furniture (counters, fridge, cabinets, table, bin). */
+const HG_FURN: Rect[] = [
+  { x: 564, y: 364, w: 67, h: 54 }, { x: 631, y: 364, w: 59, h: 54 }, { x: 690, y: 364, w: 56, h: 55 }, { x: 746, y: 364, w: 75, h: 54 }, { x: 843, y: 364, w: 45, h: 12 },
+  { x: 561, y: 416, w: 54, h: 59 }, { x: 560, y: 473, w: 53, h: 48 }, { x: 566, y: 522, w: 52, h: 55 }, { x: 561, y: 577, w: 54, h: 59 },
+  { x: 820, y: 582, w: 59, h: 54 }, { x: 878, y: 582, w: 62, h: 54 }, { x: 893, y: 467, w: 47, h: 118 }, { x: 903, y: 444, w: 22, h: 22 }, { x: 934, y: 374, w: 6, h: 69 },
+  { x: 649, y: 491, w: 161, h: 122 }, // dining table with its chairs
+];
+const HG_WALLS: Rect[] = [
+  { x: HG_ROOM.x - 20, y: HG_ROOM.y - 20, w: HG_ROOM.w + 40, h: 20 }, { x: HG_ROOM.x - 20, y: HG_ROOM.y + HG_ROOM.h, w: HG_ROOM.w + 40, h: 20 },
+  { x: HG_ROOM.x - 20, y: HG_ROOM.y, w: 20, h: HG_ROOM.h }, { x: HG_ROOM.x + HG_ROOM.w, y: HG_ROOM.y, w: 20, h: HG_ROOM.h },
+];
+/** Home Girl is lit like the file: no flashlight and no batteries. */
+export const hasFlashlight = (id: MapId) => id !== "homegirl";
 export const isMapId = (v: unknown): v is MapId => MAPS.some((m) => m.id === v);
 /** Hotel lifts: stand on one pad and ride to the other floor. */
 /** Lift 2 sits exactly above lift 1 (floor-2 y = floor-1 y + 500), so the cabin rides one vertical shaft. */
@@ -84,11 +102,36 @@ export let WALLS: Rect[] = [...OUTER_INNER, ...MID_DOORS, ...FURNITURE];
 export function applyMap(id: MapId) {
   MAP_ID = id;
   const m = MAPS.find((x) => x.id === id)!;
+  if (id === "homegirl") {
+    const cw = HG_ROOM.w / 3, ch = HG_ROOM.h / 2;
+    ROOMS = m.names.map((name, i) => ({ name, x: HG_ROOM.x + (i % 3) * cw, y: HG_ROOM.y + Math.floor(i / 3) * ch, w: cw, h: ch, floor: "#f4c6d6" }));
+    DOORS = []; WALLS = [...HG_WALLS, ...HG_FURN]; doorOpen = [];
+    placePoints(true); return;
+  }
   ROOMS = BASE_ROOMS.map((r, i) => ({ ...r, name: m.names[i]! }));
   DOORS = id === "kuburan" ? [] : id === "hotel" ? BASE_DOORS.filter((d) => d.v) : BASE_DOORS;
   // kuburan is an open-air graveyard: only the outer fence, no rooms or doors
   WALLS = id === "kuburan" ? OUTER_INNER.slice(0, 4) : [...OUTER_INNER, ...(id === "hotel" ? MID_SOLID : MID_DOORS), ...FURNITURE];
   doorOpen = DOORS.map(() => false);
+  placePoints(false);
+}
+/** Keys, batteries, exit, spawns and patrol live in the whole grid; Home Girl squeezes them onto free kitchen floor. */
+let basePts: { x: number; y: number }[] | null = null;
+function placePoints(kitchen: boolean) {
+  const pts: { x: number; y: number }[] = [...KEYS, ...BATTERIES, EXIT, GHOST_SPAWN, ...HUNTER_SPAWNS];
+  basePts ??= [...pts.map((p) => ({ x: p.x, y: p.y })), ...BOT_PATROL.map(([x, y]) => ({ x, y }))];
+  const to = (b: { x: number; y: number }) => kitchen ? freeSpot(HG_ROOM.x + 30 + (b.x / WORLD.w) * (HG_ROOM.w - 60), HG_ROOM.y + 30 + (b.y / WORLD.h) * (HG_ROOM.h - 60)) : b;
+  pts.forEach((p, i) => { const q = to(basePts![i]!); p.x = q.x; p.y = q.y; });
+  BOT_PATROL.forEach((p, i) => { const q = to(basePts![pts.length + i]!); p[0] = q.x; p[1] = q.y; });
+  EXIT.r = kitchen ? 30 : 50;
+}
+function freeSpot(x: number, y: number) {
+  for (let d = 0; d < 200; d += 6) for (let a = 0; a < 16; a++) {
+    const px = x + Math.cos(a * Math.PI / 8) * d, py = y + Math.sin(a * Math.PI / 8) * d;
+    const inside = px > HG_ROOM.x + PLAYER_R && px < HG_ROOM.x + HG_ROOM.w - PLAYER_R && py > HG_ROOM.y + PLAYER_R && py < HG_ROOM.y + HG_ROOM.h - PLAYER_R;
+    if (inside && !blocked(px, py, PLAYER_R + 4)) return { x: Math.round(px), y: Math.round(py) };
+  }
+  return { x, y };
 }
 /** Doors start closed and only open when a player clicks them; closed doors block movement. */
 export let doorOpen: boolean[] = BASE_DOORS.map(() => false);

@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { batterySvg, characterSvg, CHARACTERS, exclaimSvg, ghostSvg, keySvg, kuntilanakSvg, hoodieSvg, loadImg, pocongSvg, type CharId } from "@/lib/art";
 import { audio } from "@/lib/audio";
 import { newHaunt, stepHaunt, SPAWN_DIST } from "@/lib/haunt";
-import { BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WALLS, WORLD, decideOutcome, EXIT, GAME_SECONDS, GHOST_SPAWN, HUNTER_SPAWNS, KEYS, move, roomAt, TOTAL_KEYS, applyMap, liftAt, liftArrive, liftExit, LIFTS, MAP_ID, MAPS, DOORS, doorOpen, setDoorOpen, nearestDoor, FLOOR2_H, FLOOR2_Y, type MapId } from "@/lib/game";
+import { BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WALLS, WORLD, decideOutcome, EXIT, GAME_SECONDS, GHOST_SPAWN, HUNTER_SPAWNS, KEYS, move, roomAt, TOTAL_KEYS, applyMap, hasFlashlight, liftAt, liftArrive, liftExit, LIFTS, MAP_ID, MAPS, DOORS, doorOpen, setDoorOpen, nearestDoor, FLOOR2_H, FLOOR2_Y, type MapId } from "@/lib/game";
 import { CharImg, EmoteIcon, EmoteWheel } from "./Art";
 import { Bubble } from "./Social";
 import { Joystick } from "./Joystick";
@@ -274,7 +274,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       for (const r of ROOMS) { g.fillStyle = r.name === roomAt(meL.x, meL.y) ? "rgba(120,40,50,.55)" : "rgba(40,30,40,.6)"; g.fillRect(r.x * s, r.y * s, r.w * s, r.h * s); }
       g.fillStyle = "#8a7a80"; for (const w of WALLS) g.fillRect(w.x * s, w.y * s, Math.max(1, w.w * s), Math.max(1, w.h * s));
       g.fillStyle = "#e8b730"; KEYS.forEach((k) => { if (!(keyMask & (1 << k.id))) { g.beginPath(); g.arc(k.x * s, k.y * s, 3.2, 0, 7); g.fill(); } });
-      g.fillStyle = "#79e07a"; BATTERIES.forEach((b) => { if (!(batMask & (1 << b.id))) g.fillRect(b.x * s - 1.5, b.y * s - 2.5, 3, 5); });
+      g.fillStyle = "#79e07a"; if (hasFlashlight(MAP_ID)) BATTERIES.forEach((b) => { if (!(batMask & (1 << b.id))) g.fillRect(b.x * s - 1.5, b.y * s - 2.5, 3, 5); });
       g.strokeStyle = keyMask === 31 ? "#59e36b" : "#c4121f"; g.lineWidth = 2; g.beginPath(); g.arc(EXIT.x * s, EXIT.y * s, 5, 0, 7); g.stroke();
       for (const p of all) { const l = live[p.id]!; if (p.id === me || l.status !== "alive") continue; if (p.role === "ghost" && !amGhost) continue; g.fillStyle = p.role === "ghost" ? "#b06cff" : "#6ec3ff"; g.beginPath(); g.arc(l.x * s, l.y * s, 2.6, 0, 7); g.fill(); }
       g.save(); g.translate(meL.x * s, meL.y * s); g.rotate(-meL.yaw); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(0, -6); g.lineTo(4, 4); g.lineTo(-4, 4); g.closePath(); g.fill(); g.restore();
@@ -395,9 +395,9 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
         if (haunt.active) npcs = [{ kind: ["kuyang", "kuntilanak", "pocong"][haunt.idx % 3]!, x: haunt.x, y: haunt.y }];
       }
       if (!amGhost && meL.status === "alive" && !countdown && !ended) {
-        meL.battery = Math.max(0, meL.battery - dt * 1.1);
+        meL.battery = hasFlashlight(MAP_ID) ? Math.max(0, meL.battery - dt * 1.1) : 100;
         KEYS.forEach((key) => { if (!(keyMask & (1 << key.id)) && Math.hypot(key.x - meL.x, key.y - meL.y) < 34) gainKeys(1 << key.id, true); });
-        BATTERIES.forEach((b) => { if (!(batMask & (1 << b.id)) && Math.hypot(b.x - meL.x, b.y - meL.y) < 34) { batMask |= 1 << b.id; meL.battery = Math.min(100, meL.battery + 60); audio.pickup(); notify("Baterai senter terisi!"); } });
+        if (hasFlashlight(MAP_ID)) BATTERIES.forEach((b) => { if (!(batMask & (1 << b.id)) && Math.hypot(b.x - meL.x, b.y - meL.y) < 34) { batMask |= 1 << b.id; meL.battery = Math.min(100, meL.battery + 60); audio.pickup(); notify("Baterai senter terisi!"); } });
         if (keyMask === 31 && Math.hypot(EXIT.x - meL.x, EXIT.y - meL.y) < EXIT.r) setStatus(me, "escaped");
       }
       if (amGhost && !countdown && !ended) {
@@ -468,7 +468,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, onBackTo
       <div className="absolute inset-x-0 top-0 flex items-start gap-2 p-2">
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-card/80 px-3 py-1.5 text-sm">
           <span className="flex items-center gap-1 text-gold"><KeyRound className="size-4" />Kunci {hud.keys}/{TOTAL_KEYS}{hud.keys >= TOTAL_KEYS && " · Kabur!"}</span>
-          {!amGhost && <span className="flex items-center gap-1"><Battery className="size-4" />{Math.round(hud.battery)}%</span>}
+          {!amGhost && hasFlashlight(MAP_ID) && <span className="flex items-center gap-1"><Battery className="size-4" />{Math.round(hud.battery)}%</span>}
         </div>
         <div className="flex flex-1 flex-wrap justify-center gap-1">
           {all.filter((p) => p.role === "hunter").map((p) => {

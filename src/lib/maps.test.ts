@@ -3,7 +3,7 @@ import { applyMap, DOORS, liftArrive, liftAt, liftExit, MAPS, move, nearestDoor,
 
 afterEach(() => applyMap("rumah"));
 describe("maps", () => {
-  it("offers exactly 4 maps", () => { expect(MAPS.map((m) => m.id)).toEqual(["rumah", "rumahsakit", "kuburan", "hotel"]); });
+  it("offers exactly 4 maps", () => { expect(MAPS.map((m) => m.id)).toEqual(["rumah", "rumahsakit", "kuburan", "hotel", "homegirl"]); });
   it("hotel floors are separated: walking through the old doorway is blocked", () => {
     applyMap("hotel");
     expect(move(750, 470, 0, 60).y).toBeLessThan(500);
@@ -41,5 +41,24 @@ describe("hotel lift with several players", () => {
   it("riders keep their own spot in the cabin when they arrive on the other floor", () => {
     expect(liftArrive({ x: 750, y: 410 }, { x: 750, y: 910 }, 730, 420)).toEqual({ x: 730, y: 920 });
     expect(liftArrive({ x: 750, y: 410 }, { x: 750, y: 910 }, 770, 400)).toEqual({ x: 770, y: 900 });
+  });
+});
+
+describe("Home Girl kitchen", () => {
+  it("keeps every key, the exit and spawns inside the kitchen on free floor", async () => {
+    const g = await import("./game");
+    applyMap("homegirl");
+    const r = g.HG_ROOM;
+    for (const p of [...g.KEYS, g.EXIT, g.GHOST_SPAWN, ...g.HUNTER_SPAWNS]) {
+      expect(p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h).toBe(true);
+      expect(move(p.x, p.y, 0, 0)).toEqual({ x: p.x, y: p.y });
+    }
+    expect(DOORS).toHaveLength(0);
+    expect(g.hasFlashlight("homegirl")).toBe(false);
+  });
+  it("restores the original key spots when switching back", async () => {
+    const g = await import("./game");
+    applyMap("homegirl"); applyMap("rumah");
+    expect(g.KEYS[0]).toMatchObject({ x: 380, y: 400 }); expect(g.EXIT.r).toBe(50);
   });
 });
