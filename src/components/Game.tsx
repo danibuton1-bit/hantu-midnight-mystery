@@ -1,7 +1,7 @@
 import { vipName } from "@/lib/prime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Send } from "lucide-react";
-import { Battery, Ghost, KeyRound, Megaphone } from "lucide-react";
+import { Battery, Ghost, KeyRound, Megaphone, ArrowBigUpDash } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { batterySvg, characterSvg, CHARACTERS, exclaimSvg, ghostSvg, keySvg, kuntilanakSvg, hoodieSvg, loadImg, pocongSvg, type CharId } from "@/lib/art";
 import { audio } from "@/lib/audio";
@@ -10,7 +10,8 @@ import { playerSpawn, BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WA
 import { CharImg, EmoteIcon, EmoteWheel } from "./Art";
 import { Bubble } from "./Social";
 import { Joystick } from "./Joystick";
-import { createScene, LOW_END } from "@/lib/scene3d";
+import { createScene, LOW_END, EYE } from "@/lib/scene3d";
+const JUMP_V = 3.2, JUMP_G = 9.8;
 import { MicButton } from "./MicButton";
 import { toContent } from "@/lib/orient";
 import { PAIR_EMOTES, emoteLabel } from "@/lib/emotes";
@@ -55,6 +56,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
   const [outcome, setOutcome] = useState<"hunters" | "ghost" | null>(null);
   const [isTouch, setIsTouch] = useState(false);
   const shoutRef = useRef<() => void>(() => {});
+  const jumpRef = useRef<() => void>(() => {});
   const emoteRef = useRef<(e: string) => void>(() => {});
   const [bubbles, setBubbles] = useState<{ k: number; nama: string; e: string; target?: string }[]>([]);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -327,11 +329,16 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
       for (const p of all) { const l = live[p.id]!; if (p.id === me || l.status !== "alive") continue; if (p.role === "ghost" && !amGhost) continue; g.fillStyle = p.role === "ghost" ? "#b06cff" : "#6ec3ff"; g.beginPath(); g.arc(l.x * s, l.y * s, 2.6, 0, 7); g.fill(); }
       g.save(); g.translate(meL.x * s, meL.y * s); g.rotate(-meL.yaw); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(0, -6); g.lineTo(4, 4); g.lineTo(-4, 4); g.closePath(); g.fill(); g.restore();
     };
+    let jumpH = 0, jumpV = 0;
+    jumpRef.current = () => {
+      if (meL.status !== "alive" || jumpH > 0 || jumpV !== 0 || (HG && seatedAt(kitchenState, me))) return;
+      jumpV = JUMP_V;
+    };
     shoutRef.current = () => {
       if (meL.status !== "alive" || performance.now() < meL.shoutUntil) return;
       meL.shoutUntil = performance.now() + 2500; audio.shout(); send("shout", { id: me });
     };
-    const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return; keysDown.current[e.key.toLowerCase()] = true; if (e.key === " " ) shoutRef.current(); if (e.key.toLowerCase() === "e" && !e.repeat) { if (HG) { const action = kitchenOptions(kitchenState, me, meL)[0]; if (action) kitchenRef.current(action); } else if (liftAt(meL.x, meL.y)) liftRef.current(); else doorRef.current(); } if (e.key.startsWith("Arrow")) e.preventDefault(); };
+    const kd = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return; keysDown.current[e.key.toLowerCase()] = true; if (e.key === " " && !e.repeat) { if (HG) jumpRef.current(); else shoutRef.current(); } if (e.key.toLowerCase() === "e" && !e.repeat) { if (HG) { const action = kitchenOptions(kitchenState, me, meL)[0]; if (action) kitchenRef.current(action); } else if (liftAt(meL.x, meL.y)) liftRef.current(); else doorRef.current(); } if (e.key.startsWith("Arrow")) e.preventDefault(); };
     const ku = (e: KeyboardEvent) => { keysDown.current[e.key.toLowerCase()] = false; };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
 
@@ -409,6 +416,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
       let iy = (k["s"] || k["arrowdown"] ? 1 : 0) - (k["w"] || k["arrowup"] ? 1 : 0) + joy.current.y;
       const mag = Math.hypot(ix, iy); if (mag > 1) { ix /= mag; iy /= mag; }
       const seat = HG ? seatedAt(kitchenState, me) : null;
+      if (jumpV !== 0 || jumpH > 0) { jumpV -= JUMP_G * dt; jumpH += jumpV * dt; if (jumpH <= 0) { jumpH = 0; jumpV = 0; } }
       const canMove = !countdown && !ended && meL.status === "alive" && now > stunUntil && !liftS.riding && !seat;
       if (walkTo && canMove && now < walkTo.until && Math.hypot(walkTo.x - meL.x, walkTo.y - meL.y) > 38) {
         const a = Math.atan2(walkTo.x - meL.x, walkTo.y - meL.y); meL.yaw = a + Math.PI;
@@ -480,7 +488,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
       let cam = meL;
       if (meL.status !== "alive") { const alive = Object.entries(live).find(([id, l]) => l.status === "alive" && all.find((p) => p.id === id)?.role === "hunter"); if (alive) cam = alive[1]; }
       const fp = cam === meL;
-      sc.frame({ dt, t, cam, yaw: fp ? meL.yaw : cam.yaw, pitch: fp ? pitch : 0, moving: meL.moving, battery: meL.battery, near: HG ? 0 : near, keyMask, batMask, npcs, firstPerson: fp && meL.status === "alive", ...(seat && fp ? { camH: seat.height + 1.05 } : {}), ...(HG ? { kitchen: { state: kitchenState, me } } : {}), lift: MAP_ID === "hotel" ? { y: liftS.y, doors: liftS.doors, dir: liftS.to === 2 ? 1 : -1, riding: liftS.riding && fp } : null, drone: now - droneAt < 2000 ? droneSt : null,
+      sc.frame({ dt, t, cam, yaw: fp ? meL.yaw : cam.yaw, pitch: fp ? pitch : 0, moving: meL.moving, battery: meL.battery, near: HG ? 0 : near, keyMask, batMask, npcs, firstPerson: fp && meL.status === "alive", ...(seat && fp ? { camH: seat.height + 1.05 } : jumpH > 0 && fp ? { camH: EYE + jumpH } : {}), ...(HG ? { kitchen: { state: kitchenState, me } } : {}), lift: MAP_ID === "hotel" ? { y: liftS.y, doors: liftS.doors, dir: liftS.to === 2 ? 1 : -1, riding: liftS.riding && fp } : null, drone: now - droneAt < 2000 ? droneSt : null,
         others: all.filter((p) => p.id !== me).map((p) => { const l = live[p.id]!; const seated = HG ? seatedAt(kitchenState, p.id) : null; return { id: p.id, x: l.x, y: l.y, yaw: l.yaw, carrying: HG && !!heldFood(kitchenState, p.id), ...(seated ? { seatHeight: seated.height } : {}), ghost: p.role === "ghost", shouting: now < l.shoutUntil, visible: l.status === "alive" && l !== cam, moving: l.moving, pitch: l.pitch, emote: now < l.emoteUntil && !(PAIR_EMOTES.includes(l.emote ?? "") && l.moving) ? l.emote : null, ...(liftS.moving && liftAt(l.x, l.y) ? { liftY: liftS.y } : {}) }; }) });
       if (now - hudT > 200) {
         hudT = now;
@@ -586,12 +594,17 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
       {/* controls */}
       {isTouch && <div className="absolute bottom-6 left-6"><Joystick vec={joy} /></div>}
       {isTouch && <div className="pointer-events-none absolute bottom-2 right-32 text-xs text-muted-foreground">Geser layar untuk melihat</div>}
-      {!amGhost && !spectating && (
+      {HG && !spectating && (
+        <button onPointerDown={(e) => { e.stopPropagation(); jumpRef.current(); }} aria-label="Loncat" className="absolute bottom-8 right-6 flex size-20 flex-col items-center justify-center rounded-full border-2 border-white/70 bg-black/35 text-[10px] font-bold uppercase tracking-wider text-white shadow-[0_0_14px_rgba(255,255,255,.35)] backdrop-blur-sm active:scale-90 active:border-amber-300 active:shadow-[0_0_22px_rgba(252,211,77,.8)]">
+          <ArrowBigUpDash className="size-8" />Loncat
+        </button>
+      )}
+      {!HG && !amGhost && !spectating && (
         <button onPointerDown={() => shoutRef.current()} className="absolute bottom-8 right-6 flex size-20 flex-col items-center justify-center rounded-full border-2 border-primary bg-blood/80 text-xs font-bold text-primary-foreground glow-blood">
           <Megaphone className="size-6" />TOLONG!
         </button>
       )}
-      {!isTouch && <div className="absolute bottom-3 left-3 text-xs text-muted-foreground">Klik layar lalu gerakkan mouse untuk melihat. WASD / Panah untuk jalan, klik pintu atau tekan E untuk membuka{!amGhost && ", Spasi untuk teriak"}</div>}
+      {!isTouch && <div className="absolute bottom-3 left-3 text-xs text-muted-foreground">Klik layar lalu gerakkan mouse untuk melihat. WASD / Panah untuk jalan, klik pintu atau tekan E untuk membuka{!amGhost && HG ? ", Spasi untuk loncat" : ", Spasi untuk teriak"}</div>}
       {outcome && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-void/90 p-6 text-center">
           <h1 className={`font-horror text-drip text-5xl ${won ? "text-gold" : "text-primary"}`}>
