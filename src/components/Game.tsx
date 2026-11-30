@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { batterySvg, characterSvg, CHARACTERS, exclaimSvg, ghostSvg, keySvg, kuntilanakSvg, hoodieSvg, loadImg, pocongSvg, type CharId } from "@/lib/art";
 import { audio } from "@/lib/audio";
 import { newHaunt, stepHaunt, SPAWN_DIST } from "@/lib/haunt";
-import { HG_ROOM, BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WALLS, WORLD, decideOutcome, EXIT, GAME_SECONDS, GHOST_SPAWN, HUNTER_SPAWNS, KEYS, move, roomAt, TOTAL_KEYS, applyMap, hasFlashlight, liftAt, liftArrive, liftExit, LIFTS, MAP_ID, MAPS, DOORS, doorOpen, setDoorOpen, nearestDoor, FLOOR2_H, FLOOR2_Y, type MapId } from "@/lib/game";
+import { playerSpawn, BATTERIES, BOT_GHOST_ID, BOT_PATROL, CATCH_DIST, ROOMS, WALLS, WORLD, decideOutcome, EXIT, GAME_SECONDS, KEYS, move, roomAt, TOTAL_KEYS, applyMap, hasFlashlight, liftAt, liftArrive, liftExit, LIFTS, MAP_ID, MAPS, DOORS, doorOpen, setDoorOpen, nearestDoor, FLOOR2_H, FLOOR2_Y, type MapId } from "@/lib/game";
 import { CharImg, EmoteIcon, EmoteWheel } from "./Art";
 import { Bubble } from "./Social";
 import { Joystick } from "./Joystick";
@@ -81,8 +81,8 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
     const hunters = all.filter((p) => p.role === "hunter");
     const live: Record<string, Live> = {};
     all.forEach((p) => {
-      const s = p.role === "ghost" ? GHOST_SPAWN : HUNTER_SPAWNS[hunters.indexOf(p) % 3]!;
-      live[p.id] = { yaw: HG ? Math.atan2(s.x - (HG_ROOM.x + HG_ROOM.w / 2), s.y - (HG_ROOM.y + HG_ROOM.h / 2)) : p.role === "ghost" ? 0 : Math.PI, x: s.x, y: s.y, tx: s.x, ty: s.y, status: "alive", shoutUntil: 0, moving: false, battery: 100, pitch: 0, emote: null, emoteUntil: 0 };
+      const s = playerSpawn(map, p.role === "ghost", hunters.indexOf(p));
+      live[p.id] = { ...s, tx: s.x, ty: s.y, status: "alive", shoutUntil: 0, moving: false, battery: 100, emote: null, emoteUntil: 0 };
     });
     let keyMask = 0, batMask = 0, ended = false, lastSend = 0, lastStep = 0, stunUntil = 0, npcCd = 0;
     const meL = live[me]!;
@@ -92,7 +92,7 @@ export function Game({ code, me, kode = "", players, startedAt, isHost, roomHost
     const sc = createScene(canvasRef.current!, { me: amGhost ? "ghost" : meP.karakter, amGhost, imgs: imgUrls, map });
     all.forEach((p) => { if (p.id !== me) sc.ensurePlayer(p.id, p.role === "ghost" ? "ghost" : p.karakter, p.role !== "ghost", vipName(p.id, p.nama)); });
     sc.resize(); const onResize = () => sc.resize(); window.addEventListener("resize", onResize);
-    let pitch = 0;
+    let pitch = meL.pitch;
     const cv = canvasRef.current!;
     const look = (dx: number, dy: number) => { meL.yaw -= dx * 0.0042; pitch = Math.max(-1.1, Math.min(1.1, pitch - dy * 0.0042)); };
     const onMouse = (e: MouseEvent) => { if (document.pointerLockElement === cv) look(e.movementX * 0.6, e.movementY * 0.6); };

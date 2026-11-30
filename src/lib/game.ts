@@ -71,6 +71,15 @@ export const MAPS: { id: MapId; nama: string; desc: string; names: string[] }[] 
 export const HG_MODEL = { s: 0.5, cx: 2.36, cz: 0.205 };
 /** Kitchen floor inside its own walls, in world px. */
 export const HG_ROOM: Rect = { x: 560, y: 364, w: 380, h: 272 };
+/** Authored open-floor viewpoints, away from the plate rack and dining furniture. */
+export const HG_SPAWNS = [{ x: 820, y: 460 }, { x: 860, y: 430 }, { x: 850, y: 540 }] as const;
+const HG_LOOK_AT = { x: 731, y: 550 };
+export function playerSpawn(id: MapId, ghost: boolean, slot: number) {
+  const points = id === "homegirl" ? HG_SPAWNS : HUNTER_SPAWNS;
+  const p = id !== "homegirl" && ghost ? GHOST_SPAWN : points[Math.max(0, slot) % points.length];
+  if (!p) throw new Error("Player spawn is missing");
+  return { x: p.x, y: p.y, yaw: id === "homegirl" ? Math.atan2(p.x - HG_LOOK_AT.x, p.y - HG_LOOK_AT.y) : ghost ? 0 : Math.PI, pitch: id === "homegirl" ? -0.15 : 0 };
+}
 /** Invisible blockers matching the model's furniture (counters, fridge, cabinets, table, bin). */
 const HG_FURN: Rect[] = [
   { x: 564, y: 364, w: 67, h: 54 }, { x: 631, y: 364, w: 59, h: 54 }, { x: 690, y: 364, w: 56, h: 55 }, { x: 746, y: 364, w: 75, h: 54 }, { x: 843, y: 364, w: 45, h: 12 },
@@ -123,6 +132,10 @@ function placePoints(kitchen: boolean) {
   const to = (b: { x: number; y: number }) => kitchen ? freeSpot(HG_ROOM.x + 30 + (b.x / WORLD.w) * (HG_ROOM.w - 60), HG_ROOM.y + 30 + (b.y / WORLD.h) * (HG_ROOM.h - 60)) : b;
   pts.forEach((p, i) => { const q = to(basePts![i]!); p.x = q.x; p.y = q.y; });
   BOT_PATROL.forEach((p, i) => { const q = to(basePts![pts.length + i]!); p[0] = q.x; p[1] = q.y; });
+  if (kitchen) {
+    HUNTER_SPAWNS.forEach((p, i) => { const spawn = HG_SPAWNS[i]; if (spawn) Object.assign(p, spawn); });
+    Object.assign(GHOST_SPAWN, HG_SPAWNS[0]);
+  }
   EXIT.r = kitchen ? 30 : 50;
 }
 function freeSpot(x: number, y: number) {

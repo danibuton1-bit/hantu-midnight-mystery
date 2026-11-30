@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMap, DOORS, liftArrive, liftAt, liftExit, MAPS, move, nearestDoor, ROOMS, setDoorOpen } from "./game";
+import { applyMap, circleHitsRect, DOORS, HG_SPAWNS, HUNTER_SPAWNS, liftArrive, liftAt, liftExit, MAPS, move, nearestDoor, playerSpawn, PLAYER_R, ROOMS, setDoorOpen, WALLS } from "./game";
 
 afterEach(() => applyMap("rumah"));
 describe("maps", () => {
@@ -45,6 +45,24 @@ describe("hotel lift with several players", () => {
 });
 
 describe("Home Girl kitchen", () => {
+  it("starts every player on clear floor looking at the dining table, not the wall", () => {
+    applyMap("homegirl");
+    expect(HUNTER_SPAWNS).toEqual(HG_SPAWNS);
+    expect(playerSpawn("homegirl", false, 0)).toMatchObject({ x: 820, y: 460, pitch: -0.15 });
+    for (let slot = 0; slot < 3; slot++) {
+      const s = playerSpawn("homegirl", false, slot);
+      expect(WALLS.some((w) => circleHitsRect(s.x, s.y, PLAYER_R + 4, w))).toBe(false);
+      const distance = Math.hypot(s.x - 731, s.y - 550);
+      expect(s.x - Math.sin(s.yaw) * distance).toBeCloseTo(731);
+      expect(s.y - Math.cos(s.yaw) * distance).toBeCloseTo(550);
+    }
+    expect(playerSpawn("homegirl", true, -1)).toEqual(playerSpawn("homegirl", false, 0));
+  });
+  it("leaves the original maps' spawn and camera unchanged", () => {
+    applyMap("homegirl"); applyMap("rumah");
+    expect(playerSpawn("rumah", false, 0)).toEqual({ x: 250, y: 260, yaw: Math.PI, pitch: 0 });
+    expect(playerSpawn("rumah", true, 0)).toEqual({ x: 1250, y: 780, yaw: 0, pitch: 0 });
+  });
   it("keeps every key, the exit and spawns inside the kitchen on free floor", async () => {
     const g = await import("./game");
     applyMap("homegirl");
